@@ -9,6 +9,8 @@ from .config import CodeLeakConfig
 from .core.models import Severity
 from .reporters import format_json, format_sarif, format_text
 
+SUPPORTED_SUFFIXES = {".py", ".ipynb"}
+
 
 def collect_python_files(targets: list[str], exclude_dirs: set[str]) -> tuple[list[Path], list[str]]:
     files: list[Path] = []
@@ -23,17 +25,19 @@ def collect_python_files(targets: list[str], exclude_dirs: set[str]) -> tuple[li
 
         if p.is_file():
             resolved = p.resolve()
-            if p.suffix == ".py" and resolved not in seen:
+            if p.suffix.lower() in SUPPORTED_SUFFIXES and resolved not in seen:
                 seen.add(resolved)
                 files.append(p)
         elif p.is_dir():
-            for py_file in sorted(p.rglob("*.py")):
-                if any(part in exclude_dirs or part.startswith(".") for part in py_file.relative_to(p).parts[:-1]):
+            for candidate in sorted(p.rglob("*")):
+                if not candidate.is_file() or candidate.suffix.lower() not in SUPPORTED_SUFFIXES:
                     continue
-                resolved = py_file.resolve()
+                if any(part in exclude_dirs or part.startswith(".") for part in candidate.relative_to(p).parts[:-1]):
+                    continue
+                resolved = candidate.resolve()
                 if resolved not in seen:
                     seen.add(resolved)
-                    files.append(py_file)
+                    files.append(candidate)
 
     return files, missing
 
@@ -46,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "paths",
         nargs="+",
-        help="Python files or directories to scan.",
+        help="Python files (.py), Jupyter notebooks (.ipynb), or directories to scan.",
     )
     parser.add_argument(
         "--format",

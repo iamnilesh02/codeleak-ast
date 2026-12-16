@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from .models import CallEvent, FunctionSummary, ParsedModule, TaintTag
+from .notebook import CellLineMapping, extract_notebook_file
 from .symbol_table import SymbolTable
 
 DATA_LOADERS = {
@@ -498,11 +499,18 @@ def parse_source(
     source: str,
     filepath: str = "<string>",
     root: Path | None = None,
+    cell_line_map: dict[int, CellLineMapping] | None = None,
 ) -> ParsedModule:
     tree = ast.parse(source, filename=filepath)
     module_name = derive_module_name(filepath, root=root)
     visitor = ModuleASTVisitor(filepath=filepath, module_name=module_name)
     visitor.visit(tree)
+
+    if cell_line_map:
+        for ev in visitor.events:
+            mapping = cell_line_map.get(ev.line)
+            if mapping is not None:
+                ev.line = mapping.cell_line
 
     return ParsedModule(
         filepath=filepath,
@@ -517,5 +525,18 @@ def parse_source(
 
 def parse_file(path: str | Path, root: Path | None = None) -> ParsedModule:
     file_path = Path(path)
+    if file_path.suffix.lower() == ".ipynb":
+        extracted = extract_notebook_file(file_path)
+        parsed = parse_source(
+            extracted.merged_source,
+            filepath=str(file_path),
+            root=root,
+        )
+        for ev in parsed.events:
+            mapping = extracted.line_map.get(ev.line)
+            if mapping is not None:
+                ev.line = mapping.cell_line
+        return parsed
+
     source = file_path.read_text(encoding="utf-8")
     return parse_source(source, filepath=str(file_path), root=root)
