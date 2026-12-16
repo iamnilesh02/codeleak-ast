@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codeleak-ast"
-version = "0.1.0"
+version = "0.2.0"
 description = "Zero-dependency Python AST and inter-procedural DFG static analyzer for silent ML engineering bugs."
 readme = "README.md"
 requires-python = ">=3.11"
