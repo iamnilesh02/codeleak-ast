@@ -1,0 +1,68 @@
+name: "CodeLeak-AST ML Static Analyzer"
+description: "Zero-dependency AST and inter-procedural DFG taint scanner for silent ML engineering bugs."
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  paths:
+    description: "Space-separated files or directories to scan"
+    required: false
+    default: "."
+  ignore:
+    description: "Comma-separated rule IDs to ignore (e.g. CL006)"
+    required: false
+    default: ""
+  errors-only:
+    description: "Fail CI only on ERROR severity findings"
+    required: false
+    default: "false"
+  sarif-output:
+    description: "Path for generated SARIF report"
+    required: false
+    default: "codeleak-results.sarif"
+  upload-sarif:
+    description: "Upload SARIF results to GitHub Code Scanning"
+    required: false
+    default: "true"
+
+outputs:
+  sarif-file:
+    description: "Generated SARIF file path"
+    value: ${{ inputs.sarif-output }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Install CodeLeak-AST
+      shell: bash
+      run: pip install --no-deps "${{ github.action_path }}"
+
+    - name: Run CodeLeak-AST Scan
+      id: scan
+      shell: bash
+      run: |
+        ARGS=(${{ inputs.paths }} --format sarif --output "${{ inputs.sarif-output }}")
+        if [ -n "${{ inputs.ignore }}" ]; then
+          ARGS+=(--ignore "${{ inputs.ignore }}")
+        fi
+        if [ "${{ inputs.errors-only }}" = "true" ]; then
+          ARGS+=(--errors-only)
+        fi
+        set +e
+        codeleak "${ARGS[@]}"
+        EXIT_CODE=$?
+        set -e
+        codeleak ${{ inputs.paths }} $([ -n "${{ inputs.ignore }}" ] && echo "--ignore ${{ inputs.ignore }}") || true
+        exit $EXIT_CODE
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: always() && inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.sarif-output }}
