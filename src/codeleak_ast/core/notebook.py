@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 
 
 @dataclass(frozen=True)
@@ -18,26 +20,46 @@ class ExtractedNotebook:
     line_map: dict[int, CellLineMapping]
 
 
+_SHELL_ASSIGN_RE = re.compile(r"^(\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*)!(.+)$")
+
+
 def _sanitize_cell_lines(raw_lines: list[str]) -> list[str]:
     sanitized: list[str] = []
     in_cell_magic = False
 
     for idx, line in enumerate(raw_lines):
         stripped = line.lstrip()
+        indent = line[: len(line) - len(stripped)]
+
         if idx == 0 and stripped.startswith("%%"):
             in_cell_magic = True
-            sanitized.append(f"# {stripped.rstrip()}")
+            sanitized.append(f"{indent}# {stripped.rstrip()}")
             continue
 
         if in_cell_magic:
-            sanitized.append(f"# {line.rstrip()}")
+            sanitized.append(f"{indent}# {line.rstrip()}")
             continue
 
         if stripped.startswith(("!", "%", "?")):
-            indent = line[: len(line) - len(stripped)]
             sanitized.append(f"{indent}# {stripped.rstrip()}")
-        else:
-            sanitized.append(line.rstrip("\r\n"))
+            continue
+
+        shell_match = _SHELL_ASSIGN_RE.match(line.rstrip("\r\n"))
+        if shell_match:
+            sanitized.append(f"{shell_match.group(1)}''  # !{shell_match.group(2)}")
+            continue
+
+        clean = line.rstrip("\r\n")
+        if clean.rstrip().endswith(("?", "??")) and not clean.rstrip().endswith(("'?'", '"?"')):
+            sanitized.append(f"{indent}# {stripped.rstrip()}")
+            continue
+
+        sanitized.append(clean)
+
+    try:
+        ast.parse("\n".join(sanitized))
+    except SyntaxError:
+        return [f"# [non-python cell] {l.rstrip()}" for l in sanitized]
 
     return sanitized
 
